@@ -181,3 +181,63 @@ Observations to confirm with your numbers:
 - A single run is not a benchmark: repeat, and keep the work per thread the same in every version compared
 
 
+
+# Week 4: POSIX Semaphores and IPC
+
+## Tasks
+
+| Task | Topic | Files |
+|---|---|---|
+| TASK-07 | POSIX semaphores, ring buffer producer-consumer | `ring1.c`, `ring2.c` |
+| TASK-08 | IPC: shared memory telemetry pipeline, POSIX message queue | `shared.h`, `shm_create.c`, `shm_read.c`, `prod.c`, `cons.c`, `mq_header.h`, `mq_sender.c`, `mq_rcv.c` |
+
+## Build and run
+
+```
+gcc -Wall -pthread ring1.c -o ring1
+gcc -Wall -pthread ring2.c -o ring2
+gcc -Wall prod.c -o prod -pthread -lrt
+gcc -Wall cons.c -o cons -pthread -lrt
+gcc -Wall mq_sender.c -o mq_sender -lrt
+gcc -Wall mq_rcv.c -o mq_rcv -lrt
+```
+
+Run the producer (`./prod`, `./mq_sender`) first, then the consumer.
+
+## 1. Ring buffer with semaphores (TASK-07)
+
+- `ring1.c`: 1 producer and 1 consumer on a bounded circular buffer
+- `ring2.c`: 2 producers and 2 consumers; the `in` and `out` indexes are protected by mutexes
+- Two counting semaphores: `empty` (starts at N) and `full` (starts at 0)
+- Producer: `sem_wait(&empty)`, store the item, `sem_post(&full)`; the consumer does the reverse
+- `sem_wait` comes before `pthread_mutex_lock`; the reverse order can deadlock
+
+## 2. Shared memory telemetry pipeline (TASK-08)
+
+- `prod.c` creates the shared memory object (`shm_open`, `ftruncate`, `mmap` with `MAP_SHARED`) and two named semaphores (`sem_open`)
+- It writes `struct packet` items (defined in `shared.h`) into a ring buffer in the shared memory
+- `cons.c` opens the same object and semaphores and reads the packets
+- `shm_create.c` and `shm_read.c` are the small programs used to learn `shm_open`, `ftruncate`, `mmap`
+
+## 3. POSIX message queue version (TASK-08)
+
+- `mq_header.h`: the queue name and `struct packet`
+- `mq_sender.c`: `mq_open` and `mq_send`; `mq_rcv.c`: `mq_receive` and `mq_unlink`
+- The kernel keeps the messages; `mq_send` blocks when the queue is full
+
+## 4. Tools to inspect
+
+| Tool | Command |
+|---|---|
+| shared memory objects | `ls -lh /dev/shm/` |
+| who has them open | `lsof /dev/shm` |
+| futex calls | `strace -f -c -e trace=futex ./ring2` |
+| Helgrind | `valgrind --tool=helgrind ./ring2` |
+
+## What I learned
+
+- A `sem_t` lives in user space; `sem_wait` and `sem_post` call the kernel (`futex`) only when a thread must sleep or be woken
+- A shared memory object stays in RAM until `shm_unlink` is called and the last mapping is gone
+- A shared memory page is allocated only when it is first touched (page fault)
+- A named semaphore is a file in `/dev/shm`; `sem_unlink` removes the name
+- Two producers need a mutex around `in`, even with semaphores
