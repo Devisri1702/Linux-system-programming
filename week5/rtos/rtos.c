@@ -101,7 +101,7 @@ static const struct proc_ops my_ops = {
 static int __init my_init(void)
 {
     printk(KERN_INFO "rtos_stats: init called (tasks=%d tick_hz=%d)\n",tasks, ticks_hz);
-    if (!proc_create("rtos", 0666, NULL, &my_ops))
+    if (!proc_create("rtos_stats", 0644, NULL, &my_ops))
         return -ENOMEM;
     return 0;
 }
@@ -110,7 +110,7 @@ static int __init my_init(void)
 static void __exit my_exit(void)
 {
     printk(KERN_INFO "rtos: exit called\n");
-    remove_proc_entry("rtos", NULL);
+    remove_proc_entry("rtos_stats", NULL);
 }
 
 module_init(my_init);
